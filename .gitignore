@@ -1,0 +1,32 @@
+# AWS credentials, keys, and local overrides
+*.pem
+*.ppk
+*.key
+.aws/
+credentials
+.env
+.env.*
+*secret*
+*account-id*
+params.local.json
+parameters.local.json
+
+# CloudFormation packaged artifacts
+packaged-*.yaml
+*.out.yaml
+
+# Terraform state, caches, and variable files
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+crash.log
+override.tf
+override.tf.json
+
+# OS and editor noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
