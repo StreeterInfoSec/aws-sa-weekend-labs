@@ -1,0 +1,46 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'Lab 02: Least-Privilege IAM Role for Read-Only S3 Auditing (RMF AC-6)'
+
+Parameters:
+  RoleNamePrefix:
+    Type: String
+    Default: lab02-s3-auditor
+    Description: Prefix for the IAM Role name (no account IDs hardcoded)
+
+Resources:
+  S3AuditorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub '${RoleNamePrefix}-role'
+      Description: Least-privilege read-only role for S3 bucket inventory auditing
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowSameAccountAssumeRole
+            Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:aws:iam::${AWS::AccountId}:root'
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: S3ReadOnlyInventoryPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: AllowListBucketsOnly
+                Effect: Allow
+                Action:
+                  - s3:ListAllMyBuckets
+                  - s3:GetBucketLocation
+                Resource: '*'
+              - Sid: ExplicitDenyS3Writes
+                Effect: Deny
+                Action:
+                  - s3:Put*
+                  - s3:Delete*
+                Resource: '*'
+
+Outputs:
+  AuditorRoleArn:
+    Description: ARN of the least-privilege S3 Auditor IAM Role
+    Value: !GetAtt S3AuditorRole.Arn
