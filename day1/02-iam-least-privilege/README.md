@@ -10,16 +10,21 @@
 
 ## 3. Design Decisions & Trade-offs
 - **Services Chosen:** AWS STS Assume Role, IAM Role, IAM User
-- **Trade-offs Accepted:** Static RBAC maintenance
+- **Trade-offs Accepted:**
+  - Static RBAC maintenance: the trusted user and permissions live in the template, so every change needs a stack update.
+  - The role trusts one named user and requires MFA. That is tighter than trusting the whole account, but each new auditor means a template change.
+  - The role reads bucket security settings but not object contents. That is enough for a configuration audit, not for a data review.
 
 ## 4. RMF / NIST SP 800-53 Mapping
 | AWS Service / Config | NIST 800-53 Control | Implementation Note |
 | :--- | :--- | :--- |
-| STS Assume IAM Role per IAM User | AC-3 / AC-6 / IA-5 | Enforces least privilege s3 auditing via RBAC |
+| Auditor role with read-only S3 actions | AC-6 | Reads bucket inventory and security settings; explicit deny on every s3:Put* and s3:Delete* |
+| Trust policy limited to `sa-admin`, MFA required | AC-3, IA-2(1) | Only one named user can assume the role, and only with a current MFA code |
+| 1-hour temporary credentials (MaxSessionDuration 3600) | IA-5 | Short-lived credentials replace long-term keys for audit work |
 
 ## 5. Free Tier & Cost Notes
 - **Expected Cost:** $0.00 (Free Tier / Always Free)
-- **Cost Risks to Watch:**
+- **Cost Risks to Watch:** None expected. IAM and STS have no charge, and the stack is deleted after each run.
 
 ## 6. Deploy, Verify & Teardown Commands
 ```bash
@@ -117,3 +122,50 @@ PS C:\Users\d_str\projects\aws-sa-weekend-labs> aws cloudformation wait stack-de
 PS C:\Users\d_str\projects\aws-sa-weekend-labs>
 PS C:\Users\d_str\projects\aws-sa-weekend-labs> Write-Host "Lab 02 stack deleted cleanly."
 Lab 02 stack deleted cleanly.""
+```
+
+## 7. Version 2: MFA-only trust policy and config read access
+
+Changes from the run above: the role now trusts only `sa-admin`, requires MFA, and can read bucket security settings. Re-run these and paste the output here.
+
+```powershell
+# Deploy v2
+aws cloudformation deploy `
+  --stack-name lab02-iam-least-privilege `
+  --template-file day1/02-iam-least-privilege/template.yaml `
+  --parameter-overrides TrustedUserName=sa-admin `
+  --capabilities CAPABILITY_NAMED_IAM `
+  --region us-east-1
+
+$roleArn = aws cloudformation describe-stacks `
+  --stack-name lab02-iam-least-privilege `
+  --region us-east-1 `
+  --query "Stacks[0].Outputs[?OutputKey=='AuditorRoleArn'].OutputValue" `
+  --output text
+$mfaArn = aws iam list-mfa-devices --user-name sa-admin --query "MFADevices[0].SerialNumber" --output text
+
+# Negative test: no MFA code, expect AccessDenied
+aws sts assume-role --role-arn $roleArn --role-session-name "no-mfa-test" --region us-east-1
+
+# Positive test: replace 000000 with the current code from your authenticator app
+$sts = aws sts assume-role `
+  --role-arn $roleArn `
+  --role-session-name "sa-weekend-audit" `
+  --serial-number $mfaArn `
+  --token-code 000000 `
+  --region us-east-1 | ConvertFrom-Json
+$env:AWS_ACCESS_KEY_ID     = $sts.Credentials.AccessKeyId
+$env:AWS_SECRET_ACCESS_KEY = $sts.Credentials.SecretAccessKey
+$env:AWS_SESSION_TOKEN     = $sts.Credentials.SessionToken
+
+# New read permission: expect settings or NoSuchPublicAccessBlockConfiguration, not AccessDenied
+$acct = aws sts get-caller-identity --query Account --output text
+aws s3control get-public-access-block --account-id $acct --region us-east-1
+
+# Teardown
+Remove-Item Env:AWS_ACCESS_KEY_ID, Env:AWS_SECRET_ACCESS_KEY, Env:AWS_SESSION_TOKEN
+aws cloudformation delete-stack --stack-name lab02-iam-least-privilege --region us-east-1
+aws cloudformation wait stack-delete-complete --stack-name lab02-iam-least-privilege --region us-east-1
+```
+
+Bucket-level reads (`get-bucket-encryption`, `get-public-access-block`) can be tested once Lab 03 creates a bucket.

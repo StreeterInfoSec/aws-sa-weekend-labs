@@ -6,33 +6,52 @@ Parameters:
     Type: String
     Default: lab02-s3-auditor
     Description: Prefix for the IAM Role name (no account IDs hardcoded)
+  TrustedUserName:
+    Type: String
+    Default: sa-admin
+    Description: The only IAM user allowed to assume the auditor role (MFA required)
 
 Resources:
   S3AuditorRole:
     Type: AWS::IAM::Role
     Properties:
       RoleName: !Sub '${RoleNamePrefix}-role'
-      Description: Least-privilege read-only role for S3 bucket inventory auditing
+      Description: Least-privilege read-only role for S3 bucket inventory and configuration auditing
       MaxSessionDuration: 3600
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:
-          - Sid: AllowSameAccountAssumeRole
+          - Sid: AllowNamedUserWithMfa
             Effect: Allow
             Principal:
-              AWS: !Sub 'arn:aws:iam::${AWS::AccountId}:root'
+              AWS: !Sub 'arn:aws:iam::${AWS::AccountId}:user/${TrustedUserName}'
             Action: sts:AssumeRole
+            Condition:
+              Bool:
+                aws:MultiFactorAuthPresent: 'true'
       Policies:
         - PolicyName: S3ReadOnlyInventoryPolicy
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
-              - Sid: AllowListBucketsOnly
+              - Sid: AllowListAndAccountReads
                 Effect: Allow
                 Action:
                   - s3:ListAllMyBuckets
                   - s3:GetBucketLocation
+                  - s3:GetAccountPublicAccessBlock
                 Resource: '*'
+              - Sid: AllowReadBucketSecurityConfig
+                Effect: Allow
+                Action:
+                  - s3:GetBucketPolicy
+                  - s3:GetBucketPolicyStatus
+                  - s3:GetBucketPublicAccessBlock
+                  - s3:GetBucketAcl
+                  - s3:GetEncryptionConfiguration
+                  - s3:GetBucketVersioning
+                  - s3:GetBucketLogging
+                Resource: 'arn:aws:s3:::*'
               - Sid: ExplicitDenyS3Writes
                 Effect: Deny
                 Action:
