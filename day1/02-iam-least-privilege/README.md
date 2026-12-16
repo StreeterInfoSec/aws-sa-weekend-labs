@@ -130,42 +130,50 @@ Changes from the run above: the role now trusts only `sa-admin`, requires MFA, a
 
 ```powershell
 # Deploy v2
-aws cloudformation deploy `
-  --stack-name lab02-iam-least-privilege `
-  --template-file day1/02-iam-least-privilege/template.yaml `
-  --parameter-overrides TrustedUserName=sa-admin `
-  --capabilities CAPABILITY_NAMED_IAM `
-  --region us-east-1
+PS C:\Users\d_str\projects\aws-sa-weekend-labs> aws cloudformation deploy `
+>>   --stack-name lab02-iam-least-privilege `
+>>   --template-file day1/02-iam-least-privilege/template.yaml `
+>>   --parameter-overrides TrustedUserName=sa-admin `
+>>   --capabilities CAPABILITY_NAMED_IAM `
+>>   --region us-east-1
 
-$roleArn = aws cloudformation describe-stacks `
-  --stack-name lab02-iam-least-privilege `
-  --region us-east-1 `
-  --query "Stacks[0].Outputs[?OutputKey=='AuditorRoleArn'].OutputValue" `
-  --output text
-$mfaArn = aws iam list-mfa-devices --user-name sa-admin --query "MFADevices[0].SerialNumber" --output text
+Waiting for changeset to be created..
+Waiting for stack create/update to complete
+Successfully created/updated stack - lab02-iam-least-privilege
+PS C:\Users\d_str\projects\aws-sa-weekend-labs>
+PS C:\Users\d_str\projects\aws-sa-weekend-labs> $roleArn = aws cloudformation describe-stacks `
+>>   --stack-name lab02-iam-least-privilege `
+>>   --region us-east-1 `
+>>   --query "Stacks[0].Outputs[?OutputKey=='AuditorRoleArn'].OutputValue" `
+>>   --output text
+PS C:\Users\d_str\projects\aws-sa-weekend-labs> $mfaArn = aws iam list-mfa-devices --user-name sa-admin --query "MFADevices[0].SerialNumber" --output text
 
 # Negative test: no MFA code, expect AccessDenied
-aws sts assume-role --role-arn $roleArn --role-session-name "no-mfa-test" --region us-east-1
+PS C:\Users\d_str\projects\aws-sa-weekend-labs> aws sts assume-role --role-arn $roleArn --role-session-name "no-mfa-test" --region us-east-1
+
+aws: [ERROR]: An error occurred (AccessDenied) when calling the AssumeRole operation: User: arn:aws:iam::REDACTED:user/sa-admin is not authorized to perform: sts:AssumeRole on resource: arn:aws:iam::REDACTED:role/lab02-s3-auditor-role. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/8sg1yq6osb6cu3637yx4l5bac for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: 8sg1yq6osb6cu3637yx4l5bac
 
 # Positive test: replace 000000 with the current code from your authenticator app
-$sts = aws sts assume-role `
-  --role-arn $roleArn `
-  --role-session-name "sa-weekend-audit" `
-  --serial-number $mfaArn `
-  --token-code 000000 `
-  --region us-east-1 | ConvertFrom-Json
-$env:AWS_ACCESS_KEY_ID     = $sts.Credentials.AccessKeyId
-$env:AWS_SECRET_ACCESS_KEY = $sts.Credentials.SecretAccessKey
-$env:AWS_SESSION_TOKEN     = $sts.Credentials.SessionToken
+PS C:\Users\d_str\projects\aws-sa-weekend-labs> $sts = aws sts assume-role `
+>>   --role-arn $roleArn `
+>>   --role-session-name "sa-weekend-audit" `
+>>   --serial-number $mfaArn `
+>>   --token-code 015329 `
+>>   --region us-east-1 | ConvertFrom-Json
+PS C:\Users\d_str\projects\aws-sa-weekend-labs> $env:AWS_ACCESS_KEY_ID     = $sts.Credentials.AccessKeyId
+PS C:\Users\d_str\projects\aws-sa-weekend-labs> $env:AWS_SECRET_ACCESS_KEY = $sts.Credentials.SecretAccessKey
+PS C:\Users\d_str\projects\aws-sa-weekend-labs> $env:AWS_SESSION_TOKEN     = $sts.Credentials.SessionToken
 
 # New read permission: expect settings or NoSuchPublicAccessBlockConfiguration, not AccessDenied
-$acct = aws sts get-caller-identity --query Account --output text
-aws s3control get-public-access-block --account-id $acct --region us-east-1
+PS C:\Users\d_str\projects\aws-sa-weekend-labs> $acct = aws sts get-caller-identity --query Account --output text
+PS C:\Users\d_str\projects\aws-sa-weekend-labs> aws s3control get-public-access-block --account-id $acct --region us-east-1
+
+aws: [ERROR]: An error occurred (NoSuchPublicAccessBlockConfiguration) when calling the GetPublicAccessBlock operation: The public access block configuration was not found
 
 # Teardown
-Remove-Item Env:AWS_ACCESS_KEY_ID, Env:AWS_SECRET_ACCESS_KEY, Env:AWS_SESSION_TOKEN
-aws cloudformation delete-stack --stack-name lab02-iam-least-privilege --region us-east-1
-aws cloudformation wait stack-delete-complete --stack-name lab02-iam-least-privilege --region us-east-1
+PS C:\Users\d_str\projects\aws-sa-weekend-labs> Remove-Item Env:AWS_ACCESS_KEY_ID, Env:AWS_SECRET_ACCESS_KEY, Env:AWS_SESSION_TOKEN
+PS C:\Users\d_str\projects\aws-sa-weekend-labs> aws cloudformation delete-stack --stack-name lab02-iam-least-privilege --region us-east-1
+PS C:\Users\d_str\projects\aws-sa-weekend-labs> aws cloudformation wait stack-delete-complete --stack-name lab02-iam-least-privilege --region us-east-1
 ```
 
 Bucket-level reads (`get-bucket-encryption`, `get-public-access-block`) can be tested once Lab 03 creates a bucket.
